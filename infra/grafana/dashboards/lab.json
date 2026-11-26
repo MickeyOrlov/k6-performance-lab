@@ -1,0 +1,123 @@
+{
+  "uid": "perf-lab",
+  "title": "Performance lab",
+  "tags": ["k6", "lab"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "variant",
+        "label": "Variant",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+        "query": { "query": "label_values(k6_vus, variant)", "refId": "variant" },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row", "title": "Load generator (k6) — what the client saw", "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }, "id": 1, "panels": []
+    },
+    {
+      "type": "timeseries", "title": "Requests/s by scenario", "id": 2,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{variant}} {{scenario}}",
+          "expr": "sum by (variant, scenario) (rate(k6_http_reqs_total{variant=~\"$variant\"}[$__rate_interval]))" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "p95 latency by scenario", "id": 3,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{variant}} {{scenario}}",
+          "expr": "histogram_quantile(0.95, sum by (variant, scenario) (rate(k6_http_req_duration_seconds{variant=~\"$variant\"}[$__rate_interval])))" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Failed requests by scenario", "id": 4,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{variant}} {{scenario}}",
+          "expr": "sum by (variant, scenario) (rate(k6_http_reqs_total{variant=~\"$variant\", expected_response=\"false\"}[$__rate_interval])) / sum by (variant, scenario) (rate(k6_http_reqs_total{variant=~\"$variant\"}[$__rate_interval]))" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Active VUs (Little's law: rate × latency)", "id": 5,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 9 },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{variant}} VUs", "expr": "sum by (variant) (k6_vus{variant=~\"$variant\"})" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Dropped iterations/s (generator ran out of VUs)", "id": 6,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 9 },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{variant}} {{scenario}}",
+          "expr": "sum by (variant, scenario) (rate(k6_dropped_iterations_total{variant=~\"$variant\"}[$__rate_interval]))" }
+      ]
+    },
+    {
+      "type": "row", "title": "Shop — why it answered that way", "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 16 }, "id": 7, "panels": []
+    },
+    {
+      "type": "timeseries", "title": "Connection pool: active, waiting, max", "id": 8,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 17 },
+      "targets": [
+        { "refId": "A", "legendFormat": "active", "expr": "sum(hikaricp_connections_active)" },
+        { "refId": "B", "legendFormat": "waiting for a connection", "expr": "sum(hikaricp_connections_pending)" },
+        { "refId": "C", "legendFormat": "max", "expr": "sum(hikaricp_connections_max)" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Connection hold time and wait time (avg)", "id": 9,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 17 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "held per use (usage)",
+          "expr": "rate(hikaricp_connections_usage_seconds_sum[$__rate_interval]) / rate(hikaricp_connections_usage_seconds_count[$__rate_interval])" },
+        { "refId": "B", "legendFormat": "waited to get one (acquire)",
+          "expr": "rate(hikaricp_connections_acquire_seconds_sum[$__rate_interval]) / rate(hikaricp_connections_acquire_seconds_count[$__rate_interval])" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Pool timeouts/s and busy Tomcat threads", "id": 10,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 17 },
+      "targets": [
+        { "refId": "A", "legendFormat": "pool timeouts/s", "expr": "sum(rate(hikaricp_connections_timeout_total[$__rate_interval]))" },
+        { "refId": "B", "legendFormat": "busy Tomcat threads", "expr": "sum(tomcat_threads_busy_threads)" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Server-side p95 by endpoint", "id": 11,
+      "datasource": { "type": "prometheus", "uid": "lab-prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 25 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{method}} {{uri}}",
+          "expr": "histogram_quantile(0.95, sum by (le, method, uri) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[$__rate_interval])))" }
+      ]
+    }
+  ]
+}

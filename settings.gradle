@@ -1,0 +1,8 @@
+plugins {
+    // auto-provisions the Java 21 toolchain on machines that do not have it
+    id "org.gradle.toolchains.foojay-resolver-convention" version "1.0.0"
+}
+
+rootProject.name = "k6-performance-lab"
+
+include "sut"

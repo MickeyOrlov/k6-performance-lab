@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/payments"
+  },
+  "response": {
+    "status": 200,
+    "fixedDelayMilliseconds": 100,
+    "headers": { "Content-Type": "application/json" },
+    "body": "{\"id\":\"pay-{{randomValue length=16 type='ALPHANUMERIC'}}\"}",
+    "transformers": ["response-template"]
+  }
+}

@@ -1,0 +1,41 @@
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 200            # Tomcat's default, stated so the study can refer to it
+    mbeanregistry:
+      enabled: true       # exposes tomcat_threads_busy_threads: are requests queuing for a thread?
+
+spring:
+  application:
+    name: shop
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shop}
+    username: ${DB_USER:shop}
+    password: ${DB_PASSWORD:shop}
+    hikari:
+      maximum-pool-size: ${LAB_POOL_SIZE:5}
+      minimum-idle: ${LAB_POOL_SIZE:5}
+      # How long a request waits for a free connection before it fails. Hikari's default is 30s;
+      # the lab keeps a shorter, still realistic wait so an exhausted pool shows up as errors
+      # within one load step instead of only as a growing queue.
+      connection-timeout: ${LAB_POOL_TIMEOUT_MS:5000}
+
+lab:
+  payment:
+    url: ${PAYMENT_URL:http://localhost:8081}
+    # Bottleneck flag of study 01: true calls the payment provider inside the order transaction,
+    # so every order holds a database connection for the whole network round trip.
+    in-transaction: ${LAB_PAYMENT_IN_TRANSACTION:true}
+    connect-timeout: 1s
+    read-timeout: 2s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

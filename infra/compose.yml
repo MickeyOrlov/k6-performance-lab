@@ -1,0 +1,107 @@
+name: perf-lab
+
+# Every container has CPU and memory limits so runs on the same machine are comparable, and the
+# load generator (k6) gets its own budget: a saturated generator measures itself, not the shop.
+
+services:
+  postgres:
+    image: postgres:17.7-alpine@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop        # local lab only, never a real credential
+    command: ["postgres", "-c", "max_connections=200"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 2s
+      retries: 30
+    cpus: 2
+    mem_limit: 1g
+
+  payments:
+    image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
+    # async responses: the 100 ms delay must not occupy a Jetty thread, or the stub would become
+    # the bottleneck it is supposed to stand in for
+    command: ["--async-response-enabled=true", "--async-response-threads=64", "--container-threads=200",
+              "--no-request-journal", "--disable-request-logging"]
+    volumes:
+      - ./wiremock:/home/wiremock:ro
+    cpus: 1
+    mem_limit: 512m
+
+  shop:
+    build: ../sut
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/shop
+      PAYMENT_URL: http://payments:8080
+      LAB_POOL_SIZE: ${LAB_POOL_SIZE:-5}
+      LAB_PAYMENT_IN_TRANSACTION: ${LAB_PAYMENT_IN_TRANSACTION:-true}
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/actuator/health || exit 1"]
+      interval: 2s
+      retries: 60
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payments:
+        condition: service_started
+    cpus: 2
+    mem_limit: 1g
+
+  prometheus:
+    image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-remote-write-receiver
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    mem_limit: 512m
+
+  grafana:
+    image: grafana/grafana:13.3.0@sha256:488984b716c0862639f91a698adbe2862677a5a07bad42da5f03f3030883b205
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/lab.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    mem_limit: 512m
+    depends_on:
+      - prometheus
+
+  # The load generator. Not started by `up`: run it with `docker compose run --rm k6 run ...`
+  # (scripts/k6.sh wraps that).
+  k6:
+    image: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
+    profiles: ["k6"]
+    environment:
+      BASE_URL: http://shop:8080
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_FEATURES: native-histograms    # trends as Prometheus native histograms
+      K6_PROMETHEUS_RW_STALE_MARKERS: "true"
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 1s
+    volumes:
+      - ../k6:/scripts:ro
+      - ../studies:/studies
+    working_dir: /scripts
+    cpus: 2
+    mem_limit: 2g                    # up to 900 VUs, each its own JS runtime
+
+volumes:
+  prometheus-data:

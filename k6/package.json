@@ -1,0 +1,12 @@
+{
+  "name": "perf-lab-k6",
+  "private": true,
+  "description": "k6 scripts of the performance lab. k6 runs the .ts files itself; npm is only for type checking.",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/k6": "2.3.1",
+    "typescript": "5.9.3"
+  }
+}
